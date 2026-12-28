@@ -18,8 +18,12 @@ export function TevmPlayground() {
                 webContainer={webContainerQuery.data}
             />
             <div style={{ minHeight: 'calc(100vh - 68px)' }} className="flex-1 flex flex-col min-w-0 h-full">
-                <CodeEditor/>
-                <div className="absolute bottom-0 left-0 right-0">
+                {webContainerQuery.isError ? (
+                    <p role="alert" className="p-4">Couldn’t start the workspace. Check browser storage and reload this page.</p>
+                ) : (
+                    <CodeEditor webContainer={webContainerQuery.data} />
+                )}
+                <div className="max-h-[40%] overflow-auto">
                     <Suspense fallback={<div>Loading execution panel...</div>}>
                         <LazyExecutionPanel
                             outputStream={outputStream}

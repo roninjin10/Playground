@@ -1,32 +1,50 @@
+import { useRef, useState } from 'react'
+import { useQueryClient } from 'react-query'
 import { usePlaygroundStore } from '@/state/usePlaygroundStore'
-import { useMutation } from 'react-query'
-import { getAllFiles } from '@/web-container/getAllFiles'
-import { WebContainer } from '@webcontainer/api'
-import { saveFilesToStorage } from '@/web-container/saveFilesToStorage'
+import type { FileNode } from '@/web-container/getAllFiles'
+import type { WebContainer } from '@webcontainer/api'
+import { updateTree, writeFile } from '@/web-container/saveFilesToStorage'
 
-interface UseHandleCodeChangeProps {
-  webContainer?: WebContainer
+interface Edit {
+  file: FileNode
+  failed: boolean
 }
 
-export function useHandleCodeChange({ webContainer }: UseHandleCodeChangeProps) {
-  return useMutation(
-    async ({ value }: { value?: string }) => {
-      const { selectedFile } = usePlaygroundStore.getState()
-      if (!selectedFile || value === undefined) {
-        return
+export function useHandleCodeChange({ webContainer }: { webContainer?: WebContainer }) {
+  const client = useQueryClient()
+  const queue = useRef(Promise.resolve())
+  const [edits, setEdits] = useState<Record<string, Edit>>({})
+
+  function save(file: FileNode) {
+    if (!webContainer) return
+    const container = webContainer
+    const { name } = file
+    setEdits(current => ({ ...current, [name]: { file, failed: false } }))
+
+    // Capture the path at edit time. A slow write must never overwrite a later edit.
+    queue.current = queue.current.then(async () => {
+      try {
+        await writeFile(container, file)
+        // A folder may have been expanded while the write was pending.
+        const refreshing = client.isFetching(['loadedFiles']) > 0
+        if (refreshing) await client.cancelQueries(['loadedFiles'])
+        client.setQueriesData<FileNode[]>(['loadedFiles'], (tree = []) => updateTree(tree, file))
+        if (refreshing) await client.invalidateQueries(['loadedFiles'])
+        const { selectedFile, setSelectedFile } = usePlaygroundStore.getState()
+        if (selectedFile?.name === name) setSelectedFile(file)
+        setEdits(current => {
+          if (current[name]?.file !== file) return current
+          const next = { ...current }
+          delete next[name]
+          return next
+        })
+      } catch {
+        setEdits(current => current[name]?.file === file
+          ? { ...current, [name]: { file, failed: true } }
+          : current)
       }
-      if (webContainer) {
-        await webContainer.fs.writeFile(selectedFile.name, value)
-        return { name: selectedFile.name, content: value }
-      }
-      throw new Error('webContainer not ready')
-    },
-    {
-      onSuccess: async () => {
-        if (webContainer) {
-          saveFilesToStorage(await getAllFiles(webContainer, '/'))
-        }
-      }
-    }
-  )
+    })
+  }
+
+  return { save, edits }
 }

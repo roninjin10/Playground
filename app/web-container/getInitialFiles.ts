@@ -1,23 +1,18 @@
-import { initialFiles } from './initialFiles';
-import { WebContainerFiles } from './WebContainerFiles';
-import { STORAGE_KEY, STORAGE_VERSION } from './localStorage';
+import { initialFiles } from './initialFiles'
+import type { WebContainerFiles } from './WebContainerFiles'
+import { STORAGE_KEY, STORAGE_VERSION } from './localStorage'
 
 export function getInitialFiles(): WebContainerFiles {
-  const storedFiles = localStorage.getItem(STORAGE_KEY)
-  if (storedFiles) {
-    try {
-      const parsed = JSON.parse(storedFiles)
-      // Could add version checking logic here if needed
-      return parsed
-    } catch (e) {
-      console.error('Failed to parse stored files:', e)
-      return initialFiles
-    }
+  const stored = localStorage.getItem(STORAGE_KEY)
+  if (!stored) return structuredClone(initialFiles)
+
+  const { version, files } = JSON.parse(stored)
+  if (version !== STORAGE_VERSION || !files || typeof files !== 'object') {
+    throw new Error('Cannot open the saved playground files.')
   }
 
-  for (let i = 0; i < parseInt(STORAGE_VERSION); i++) {
-    localStorage.removeItem(`playground-files-v${i}`)
-  }
-
-  return initialFiles
+  // Older saves used absolute names for root files. Mount needs relative names.
+  return Object.fromEntries(Object.entries<WebContainerFiles[string]>(files).map(
+    ([name, entry]) => [name.replace(/^\/+/, ''), entry]
+  ))
 }

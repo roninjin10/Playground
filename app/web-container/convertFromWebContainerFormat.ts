@@ -1,11 +1,12 @@
-import { FileNode } from './getAllFiles';
-import { WebContainerFiles } from './WebContainerFiles';
+import type { FileNode } from './getAllFiles'
+import type { WebContainerFiles } from './WebContainerFiles'
 
-export function convertFromWebContainerFormat(files: WebContainerFiles): FileNode[] {
-  return Object.entries(files).map(([name, data]) => ({
-    name,
-    type: 'file' as const,
-    content: data.file.contents
-  }));
+export function convertFromWebContainerFormat(files: WebContainerFiles, prefix = ''): FileNode[] {
+  return Object.entries(files).map(([key, data]) => {
+    const name = prefix + key
+    if ('directory' in data) {
+      return { name, type: 'folder', content: '', children: convertFromWebContainerFormat(data.directory, name + '/') }
+    }
+    return { name, type: 'file', content: data.file.contents }
+  })
 }
-

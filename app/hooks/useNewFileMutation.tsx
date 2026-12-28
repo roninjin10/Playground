@@ -1,33 +1,26 @@
-import { ScrollArea } from "@/components/ui/scroll-area"
-import { Resizable } from 're-resizable'
-import { usePlaygroundStore } from "@/state/usePlaygroundStore"
-import { useMutation } from "react-query"
-import { WebContainer } from "@webcontainer/api"
-import { saveFilesToStorage } from "@/web-container/saveFilesToStorage"
-import { getAllFiles } from "@/web-container/getAllFiles"
+import { usePlaygroundStore } from '@/state/usePlaygroundStore'
+import { createFile } from '@/web-container/saveFilesToStorage'
+import type { WebContainer } from '@webcontainer/api'
+import { useMutation, useQueryClient } from 'react-query'
 
-interface FileExplorerProps {
-  webContainer?: WebContainer
-}
-
-export function useNewFileMutation({
-  webContainer,
-}: FileExplorerProps) {
+export function useNewFileMutation({ webContainer }: { webContainer?: WebContainer }) {
+  const queryClient = useQueryClient()
   return useMutation(
-    async (newFileName: string) => {
-      if (webContainer) {
-        const newFileContent = `// New file: ${newFileName}\n`
-        await webContainer.fs.writeFile(newFileName, newFileContent)
-        return { name: newFileName, type: 'file' as const, content: newFileContent }
-      }
+    async (name: string) => {
+      if (!webContainer) throw new Error('Wait for the workspace to start.')
+      return createFile(webContainer, name)
     },
     {
-      onSuccess: async (newFile) => {
-        if (newFile && webContainer) {
-          usePlaygroundStore.getState().setSelectedFile(newFile)
-          saveFilesToStorage(await getAllFiles(webContainer, '/'))
+      onSuccess: file => {
+        const { setSelectedFile, toggleFolder } = usePlaygroundStore.getState()
+        setSelectedFile(file)
+        const parts = file.name.split('/')
+        for (let i = 1; i < parts.length; i++) {
+          const folder = parts.slice(0, i).join('/')
+          if (!usePlaygroundStore.getState().expandedFolders.has(folder)) toggleFolder(folder)
         }
-      }
+      },
+      onSettled: () => queryClient.invalidateQueries(['loadedFiles']),
     }
   )
 }
